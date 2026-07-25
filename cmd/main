@@ -1,0 +1,134 @@
+#!/bin/bash
+
+APP_BIN="${TRIM_APPDEST}/bin/shenzhuo"
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+
+log_msg() {
+    mkdir -p "${TRIM_PKGVAR}"
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"${LOG_FILE}"
+}
+
+read_pid() {
+    [ -r "${PID_FILE}" ] || return 1
+    pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+    case "${pid}" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    printf '%s\n' "${pid}"
+}
+
+check_process() {
+    local pid="$1"
+    kill -0 "${pid}" 2>/dev/null || return 1
+
+    if [ -e "/proc/${pid}/exe" ]; then
+        [ "$(readlink -f "/proc/${pid}/exe" 2>/dev/null)" = "$(readlink -f "${APP_BIN}" 2>/dev/null)" ] || return 1
+    fi
+    return 0
+}
+
+status() {
+    local pid
+    pid=$(read_pid) || {
+        rm -f "${PID_FILE}"
+        return 1
+    }
+
+    if check_process "${pid}"; then
+        return 0
+    fi
+
+    rm -f "${PID_FILE}"
+    return 1
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+
+    if [ -z "${username:-}" ] || [ -z "${password:-}" ]; then
+        log_msg "Start failed: username or password is empty"
+        [ -n "${TRIM_TEMP_LOGFILE:-}" ] && printf '%s\n' '神卓账号和密码不能为空' >"${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+
+    if [ ! -x "${APP_BIN}" ]; then
+        log_msg "Start failed: executable not found: ${APP_BIN}"
+        return 1
+    fi
+
+    mkdir -p "${TRIM_PKGVAR}"
+    cd "${TRIM_PKGVAR}" || return 1
+    log_msg "Starting shenzhuo client"
+    nohup "${APP_BIN}" "${username}" "${password}" >>"${LOG_FILE}" 2>&1 </dev/null &
+    local pid=$!
+    printf '%s\n' "${pid}" >"${PID_FILE}"
+
+    sleep 1
+    if ! check_process "${pid}"; then
+        log_msg "Start failed: process exited immediately"
+        rm -f "${PID_FILE}"
+        return 1
+    fi
+
+    log_msg "Started with PID ${pid}"
+    return 0
+}
+
+stop_process() {
+    local pid count
+    pid=$(read_pid) || {
+        rm -f "${PID_FILE}"
+        return 0
+    }
+
+    if ! check_process "${pid}"; then
+        rm -f "${PID_FILE}"
+        return 0
+    fi
+
+    log_msg "Stopping PID ${pid}"
+    kill -TERM "${pid}" 2>/dev/null || true
+
+    count=0
+    while check_process "${pid}" && [ "${count}" -lt 10 ]; do
+        sleep 1
+        count=$((count + 1))
+    done
+
+    if check_process "${pid}"; then
+        log_msg "PID ${pid} did not stop in time; sending KILL"
+        kill -KILL "${pid}" 2>/dev/null || true
+        sleep 1
+    fi
+
+    rm -f "${PID_FILE}"
+    log_msg "Stopped"
+    return 0
+}
+
+show_log() {
+    if [ -r "${LOG_FILE}" ]; then
+        tail -n 200 "${LOG_FILE}"
+    else
+        printf '%s\n' 'No log is available yet.'
+    fi
+}
+
+case "${1:-}" in
+    start) start_process ;;
+    stop) stop_process ;;
+    status)
+        if status; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    log) show_log ;;
+    *)
+        printf 'Usage: %s {start|stop|status|log}\n' "$0" >&2
+        exit 1
+        ;;
+esac

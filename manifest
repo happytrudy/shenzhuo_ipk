@@ -1,0 +1,12 @@
+appname=shenzhuo_ipk
+version=9.4.1.0
+display_name=神卓互联
+desc="""<p>神卓互联巴比达内网穿透客户端，用于将飞牛 NAS 的本地服务接入神卓互联网络。</p><p>安装时请填写神卓账号和密码，后续可在应用设置中修改。</p>"""
+platform=x86
+source=thirdparty
+maintainer=神卓互联
+distributor=shuangji66
+ctl_stop=true
+checkport=false
+disable_authorization_path=true
+changelog=首次打包，内置客户端 9.4.1.0。
